@@ -7,53 +7,76 @@
 
 A single self-contained Python script that patches an existing [Bottles](https://usebottles.com/) (Flatpak) bottle so [LINE](https://line.me/) for Windows runs correctly under Wine.
 
-It fixes two separate, unrelated problems that currently affect LINE on Wine:
+## What it fixes
 
-1. **The drop-shadow "ghost window" bug** — LINE creates 8 auxiliary border/corner windows of its own (`shadow_side_*` / `shadow_corner_*`) that end up rendering as solid, always-on-top rectangles that cover other applications. This is **not** a Wine bug or a Qt bug — confirmed by grepping the actual Wine and Qt source trees for the class names involved, with zero matches in either — it's LINE's own closed-source shadow/resize-helper implementation, and exactly why it behaves this way under Wine isn't fully known.
+Two separate problems currently affect LINE on Wine:
 
-2. **The `NO_SIGNATURE` error** — LINE 26.1.x and newer check whether Windows system DLLs are digitally signed before running. Wine's DLLs aren't signed by Microsoft, so LINE refuses to start. LINE's check only verifies that *a* signature is present, not that it's valid, so self-signing every DLL with a fake certificate satisfies it.
+1. **Floating shadow windows.** LINE draws its window shadow with 8 separate windows of its own (`shadow_side_*` and `shadow_corner_*`). Under Wine they float above other applications' windows, even when LINE itself is behind them.
 
-## What it does
+2. **The `NO_SIGNATURE` error.** LINE 26.1.x and newer check whether Windows system DLLs are digitally signed before running. Wine's DLLs aren't signed by Microsoft, so LINE refuses to start with an error like:
 
-Running the script against a chosen bottle:
+   ```
+   File: C:\windows\system32\CRYPT32.dll
+   Reason: NO_SIGNATURE
+   ```
 
-1. Locates the bottle's own Wine binary.
-2. Installs a custom `dwmapi.dll` proxy into the bottle's `system32` (the real one is renamed to `dwmapi_real.dll` and everything is still forwarded to it — DWM functionality is unaffected). The proxy hooks `CreateWindowExW` and `UpdateLayeredWindow`/`UpdateLayeredWindowIndirect` via [MinHook](https://github.com/TsudaKageyu/minhook) to detect LINE's shadow fragments by class name and force them fully transparent, while still letting them draw (so their window state stays valid and native resize keeps working).
-3. Sets `HKCU\Software\Wine\DllOverrides\dwmapi` to `native,builtin`, which is required for Wine to actually load the file from disk instead of its own built-in `dwmapi.dll`. The `,builtin` fallback matters: the proxy is only ever placed in `system32` (64-bit), never in `syswow64` (32-bit), so any 32-bit process gracefully falls back to Wine's builtin instead of crashing with a missing-DLL error.
-4. Generates a self-signed certificate (`O=Microsoft Corporation`, `CN=Microsoft Windows`) with `openssl`, then signs every `.dll` in both `system32` and `syswow64` with `osslsigncode`.
-5. Writes `9999999999` to `<bottle>/.fonts_stamp`. Before every launch Bottles compares the mtime of the bottle's `Fonts` folder with this file and, if the folder is newer, runs a forced `wineboot -u`. With Proton runners the folder is touched on every launch, so that update ran every time and overwrote the signed DLLs, bringing `NO_SIGNATURE` back. Pinning the stamp stops Bottles from doing that. This is applied to every runner.
+## Installation
 
-The `dwmapi.dll` proxy is embedded in the script as base64, so this is the only file you need.
+### Requirements
 
-## Requirements
-
-Run on the **host**, not inside the bottle:
+Everything runs on the **host**, not inside the bottle:
 
 - [Bottles](https://usebottles.com/) installed via Flatpak (`com.usebottles.bottles`)
 - Python 3.8+
-- `openssl` and `osslsigncode` — the script will offer to install `osslsigncode` via `apt` if it's missing (Debian/Ubuntu-based distros only; install it yourself first on other distros)
+- `openssl` and `osslsigncode` — if either is missing, the script installs it with `sudo apt install` (Debian/Ubuntu-based distros). On other distros, install them yourself first.
 
-## Usage
+Developed and tested on Linux Mint (Cinnamon, X11) with Bottles (Flatpak) and the soda-11.0-10 and GE-Proton 11-11 runners. The shadow fix targets Wine's X11 driver; it has not been tested on a Wayland session.
+
+### Usage
 
 ```bash
 python3 patch_line_wine.py
 ```
 
-Run this **before** installing LINE — LINE's installer itself performs the same signature check, so the `NO_SIGNATURE` fix needs to be in place first. The script will:
+Run it **before** installing LINE — LINE's installer performs the same signature check, so the `NO_SIGNATURE` fix has to be in place first.
 
-1. List your bottles and ask you to pick one.
-2. Patch it (steps above).
+1. The script lists your bottles and asks you to pick one.
+2. It patches that bottle (see [How it works](#how-it-works)).
+3. Download and run the LINE installer inside that bottle as usual.
 
-After it finishes, download and run the LINE installer inside that bottle as usual.
-
-## Notes
+### Notes
 
 - Safe to re-run: it detects an existing `dwmapi_real.dll` backup and won't overwrite it with an already-patched `dwmapi.dll`, and re-signing an already-signed DLL is harmless.
 - The DLL signing step **overwrites every `.dll` in `system32` and `syswow64`** in place. If you want to keep an unmodified copy of the bottle, back it up first.
-- If you update or recreate the bottle (new runner, fresh bottle), you'll need to run the script again — a new bottle starts with unsigned, unpatched DLLs.
-- **Changing the runner on an existing bottle also requires re-running this script.** A runner switch replaces the bottle's system DLLs with the new runner's (unsigned) copies, so `NO_SIGNATURE` will come back until you patch it again — this isn't limited to creating a brand new bottle.
-- This only fixes running LINE under Wine; it doesn't fix anything on real Windows and has no effect there.
-- The `.fonts_stamp` pin turns off Bottles' automatic handling of manually added fonts for that bottle. Delete `<bottle>/.fonts_stamp` to turn it back on.
+- If you recreate the bottle, you'll need to run the script again — a new bottle starts with unsigned, unpatched DLLs.
+- **Changing the runner on an existing bottle also requires re-running this script.** A runner switch replaces the bottle's system DLLs with the new runner's (unsigned) copies, so `NO_SIGNATURE` will come back until you patch it again.
+- This only fixes running LINE under Wine; it has no effect on real Windows.
+
+## How it works
+
+Running the script against a chosen bottle:
+
+1. **Locates the bottle's own Wine binary.** It reads the runner configured for the bottle, handles the different folder layouts of Wine and Proton runners, and checks that the binary actually runs.
+
+2. **Installs a `dwmapi.dll` proxy** into the bottle's `system32`. The real file is renamed to `dwmapi_real.dll` and every export is forwarded to it, so DWM functionality is unaffected. LINE's 8 shadow windows are owned by its main window and are also what you grab to resize it (in our testing the main window has no resize border of its own). Using [MinHook](https://github.com/TsudaKageyu/minhook), the proxy hooks `CreateWindowExW` and `SetWindowPos` and makes three changes, only to windows whose class name starts with `shadow_side_` or `shadow_corner_`:
+
+   - **`WS_SYSMENU` is added when they are created.** Wine's X11 driver leaves a window *unmanaged* (an always-on-top override-redirect window) unless it matches one of a few rules. "Popup with a system menu" is one of them, so the window manager now handles these windows and stacks them normally together with their owner.
+   - **`WS_EX_NOACTIVATE` is added when they are created**, so clicking a strip no longer pulls the keyboard focus away from the main window. Wine refuses to give focus to such a window and hands it back to the active window; the click itself is still delivered.
+   - **A leftover topmost flag is released.** LINE raises its main window by setting it topmost and then non-topmost again. The shadows follow it to topmost but can stay there, and the X11 driver turns that into `_NET_WM_STATE_ABOVE` (always on top). After any `SetWindowPos(HWND_NOTOPMOST)` the proxy clears the flag on the shadows of that window that still have it.
+
+   The shadows themselves are drawn by LINE exactly as on Windows.
+
+3. **Sets `HKCU\Software\Wine\DllOverrides\dwmapi` to `native,builtin`**, which is required for Wine to actually load the file from disk instead of its own built-in `dwmapi.dll`. The `,builtin` fallback matters: the proxy is only ever placed in `system32` (64-bit), never in `syswow64` (32-bit), so any 32-bit process gracefully falls back to Wine's builtin instead of crashing with a missing-DLL error.
+
+4. **Signs the DLLs.** It generates a self-signed certificate (`O=Microsoft Corporation`, `CN=Microsoft Windows`) with `openssl`, then signs every `.dll` in both `system32` and `syswow64` with `osslsigncode`. LINE's check only verifies that *a* signature is present, not that it's valid, so this satisfies it. The proxy is installed before this step, so it gets signed too.
+
+5. **Pins `<bottle>/.fonts_stamp`** by writing `9999999999` to it. Before every launch Bottles compares the mtime of the bottle's `Fonts` folder with this file and, if the folder is newer, runs a forced `wineboot -u`. With Proton runners the folder is touched on every launch, so that update ran every time and overwrote the signed DLLs, bringing `NO_SIGNATURE` back. Pinning the stamp stops Bottles from doing that. This is applied to every runner. The side effect is that Bottles' automatic handling of manually added fonts is off for that bottle; delete `<bottle>/.fonts_stamp` to turn it back on.
+
+The `dwmapi.dll` proxy is embedded in the script as base64, so the script is the only file you need.
+
+### Known limitation
+
+Dragging a shadow strip to resize the window occasionally still fails. It works most of the time; the cause of the remaining failures isn't fully understood.
 
 ## Credits
 
