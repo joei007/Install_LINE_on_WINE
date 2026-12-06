@@ -50,6 +50,7 @@ Run it **before** installing LINE — LINE's installer performs the same signatu
 - The DLL signing step **overwrites every `.dll` in `system32` and `syswow64`** in place. If you want to keep an unmodified copy of the bottle, back it up first.
 - If you recreate the bottle, you'll need to run the script again — a new bottle starts with unsigned, unpatched DLLs.
 - **Changing the runner on an existing bottle also requires re-running this script.** A runner switch replaces the bottle's system DLLs with the new runner's (unsigned) copies, so `NO_SIGNATURE` will come back until you patch it again.
+- **Wayland:** the `dwmapi.dll` proxy is only for X11 sessions. If the script sees a Wayland session (`XDG_SESSION_TYPE=wayland`) it does not install the proxy, and if one is already installed it removes it and restores the original `dwmapi.dll`. Signing and the `.fonts_stamp` step still run. Note that the `dwmapi=native,builtin` DllOverride is left in the bottle; with the original DLL back it is harmless.
 - This only fixes running LINE under Wine; it has no effect on real Windows.
 - LINE's own shadow is hidden, so the shadow you see around the window comes from your desktop's compositor. If your desktop doesn't draw window shadows, the LINE window will have none.
 
