@@ -28,9 +28,11 @@ runs correctly under Wine:
          above are still needed, because an invisible window floating
          above other programs would still swallow their clicks.
      Known limit: dragging a strip to resize still fails occasionally.
-     Only done in an X11 session. In a Wayland session the proxy is not
-     installed, and an existing one is removed (the original dwmapi.dll
-     is restored from dwmapi_real.dll).
+     Needed whenever Wine uses its X11 driver, which includes XWayland
+     on a Wayland desktop. It is skipped only when the bottle runs on
+     Wine's native Wayland driver (Wayland session AND the bottle's
+     Wayland switch on); then an existing proxy is removed and the
+     original dwmapi.dll is restored from dwmapi_real.dll.
 
   2. Fixes the LINE "NO_SIGNATURE" error (LINE 26.1.x+) by
      self-signing every DLL in the bottle's system32 and syswow64
@@ -335,10 +337,32 @@ def run_wine(wine_bin: Path, bottle_path: Path, args):
 # Wayland check
 # --------------------------------------------------------------------
 
-def session_is_wayland():
-    """True when the desktop session is Wayland. The dwmapi.dll proxy is
-    only meant for X11 sessions."""
-    return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
+def bottle_uses_native_wayland(bottle_path: Path):
+    """Return a short reason string if Wine will run on its native Wayland
+    driver (winewayland.drv) for this bottle, otherwise None.
+
+    Bottles starts Wine on the native Wayland driver only when BOTH are
+    true: the host session is Wayland, and the bottle asks for it (the
+    "Wayland" switch in the bottle's preferences, stored as `wayland: true`
+    in bottle.yml, or a PROTON_ENABLE_WAYLAND / PROTON_USE_WAYLAND
+    environment variable). In every other case -- an X11 session, or a
+    Wayland session without that switch -- Wine uses its X11 driver
+    (through XWayland on a Wayland desktop), and the floating shadow
+    windows still need the dwmapi.dll proxy there.
+    """
+    if os.environ.get("XDG_SESSION_TYPE", "").lower() != "wayland":
+        return None
+    try:
+        text = (bottle_path / "bottle.yml").read_text(errors="replace")
+    except OSError:
+        return None
+    if re.search(r"^\s*wayland:\s*['\"]?(true|yes|1)['\"]?\s*$", text,
+                 re.I | re.M):
+        return "the bottle's Wayland switch is on"
+    if re.search(r"^\s*PROTON_(USE|ENABLE)_WAYLAND:\s*['\"]?(1|true)", text,
+                 re.I | re.M):
+        return "PROTON_ENABLE_WAYLAND is set for the bottle"
+    return None
 
 
 def remove_dwmapi_proxy(bottle_path: Path):
@@ -512,13 +536,14 @@ def main():
     status("Locating this bottle's wine binary...")
     wine_bin = find_wine_binary(bottle_path)
 
-    if session_is_wayland():
+    wayland_reason = bottle_uses_native_wayland(bottle_path)
+    if wayland_reason:
         if remove_dwmapi_proxy(bottle_path):
-            status("Wayland session: removed the dwmapi.dll proxy and "
-                   "restored the original dwmapi.dll")
+            status(f"Native Wayland driver in use ({wayland_reason}): removed "
+                   "the dwmapi.dll proxy and restored the original dwmapi.dll")
         else:
-            status("Wayland session: skipping the dwmapi.dll proxy "
-                   "(only needed on X11)")
+            status(f"Native Wayland driver in use ({wayland_reason}): "
+                   "skipping the dwmapi.dll proxy (only needed on X11/XWayland)")
     else:
         status("Installing dwmapi.dll (fixes the floating shadow windows)...")
         install_dwmapi_proxy(bottle_path)
