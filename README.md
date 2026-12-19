@@ -86,6 +86,17 @@ The `dwmapi.dll` proxy is embedded in the script as base64, so the script is the
 
 Dragging a shadow strip to resize the window occasionally still fails. It works most of the time; the cause of the remaining failures isn't fully understood.
 
+### LINE Call stops working after LINE has been open for a long time
+
+After LINE has been running for a long while, clicking **Call** may do nothing. The `LineCall.exe` process is still alive, but LINE can no longer connect to it. The cause is not known.
+
+Workaround:
+
+1. Kill the `LineCall.exe` process (for example `pkill -f LineCall.exe` on the host).
+2. Click **Call** again. LINE starts a fresh `LineCall.exe` and the call works.
+
+There is no need to restart LINE itself.
+
 ## Credits
 
 The `NO_SIGNATURE` fix (self-signing DLLs with a fake certificate) is based on a guide originally posted by **YUKI.N (sonyandy123)** on the Bahamut forum:
