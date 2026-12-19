@@ -82,11 +82,13 @@ Running the script against a chosen bottle:
 
 The `dwmapi.dll` proxy is embedded in the script as base64, so the script is the only file you need.
 
-### Known limitation
+### Known limitations
+
+#### 1. Resize
 
 Dragging a shadow strip to resize the window occasionally still fails. It works most of the time; the cause of the remaining failures isn't fully understood.
 
-### LINE Call stops working after LINE has been open for a long time
+#### 2. LineCall
 
 After LINE has been running for a long while, clicking **Call** may do nothing. The `LineCall.exe` process is still alive, but LINE can no longer connect to it. The cause is not known.
 
