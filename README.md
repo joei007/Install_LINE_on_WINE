@@ -9,7 +9,7 @@ A single self-contained Python script that patches an existing [Bottles](https:/
 
 ## What it fixes
 
-Two separate problems currently affect LINE on Wine:
+Three separate problems currently affect LINE on Wine:
 
 1. **Floating shadow windows.** LINE draws its window shadow with 8 separate windows of its own (`shadow_side_*` and `shadow_corner_*`). Under Wine they float above other applications' windows, even when LINE itself is behind them.
 
@@ -19,6 +19,8 @@ Two separate problems currently affect LINE on Wine:
    File: C:\windows\system32\CRYPT32.dll
    Reason: NO_SIGNATURE
    ```
+
+3. **LINE Media, LINE Call and LINE Updater fail to load** ("LINE Media failed to load"). Opening images or videos in a chat does nothing, because LINE rejects its own plugins under Wine.
 
 ## Installation
 
@@ -51,6 +53,7 @@ Run it **before** installing LINE — LINE's installer performs the same signatu
 - If you recreate the bottle, you'll need to run the script again — a new bottle starts with unsigned, unpatched DLLs.
 - **Changing the runner on an existing bottle also requires re-running this script.** A runner switch replaces the bottle's system DLLs with the new runner's (unsigned) copies, so `NO_SIGNATURE` will come back until you patch it again.
 - **Wayland:** the `dwmapi.dll` proxy is needed whenever Wine uses its X11 driver, which includes XWayland on a Wayland desktop (Bottles' default there). The script skips it only when the bottle runs on Wine's native Wayland driver, meaning the session is Wayland *and* the bottle's Wayland switch is on (`wayland: true` in `bottle.yml`). In that case it does not install the proxy, and if one is already installed it removes it and restores the original `dwmapi.dll`. Signing and the `.fonts_stamp` step always run. The `dwmapi=native,builtin` DllOverride is left in place; with the original DLL back it is harmless.
+- **Log file:** the `dwmapi.dll` proxy writes a small log to `C:\hooks\line_shadow_hook.log` inside the bottle. On the host that is `~/.var/app/com.usebottles.bottles/data/bottles/bottles/<bottle name>/drive_c/hooks/line_shadow_hook.log`. It contains one `[load]` line per process that loads the proxy (time, PID, exe path, full command line), a `ProcessImageFileMapping emulated` line the first time the plugin check is fixed in a process, and `[error]` lines if a hook cannot be installed. The file is only appended to and never rotated, so delete it whenever you like.
 - This only fixes running LINE under Wine; it has no effect on real Windows.
 - LINE's own shadow is hidden, so the shadow you see around the window comes from your desktop's compositor. If your desktop doesn't draw window shadows, the LINE window will have none.
 
@@ -60,12 +63,16 @@ Running the script against a chosen bottle:
 
 1. **Locates the bottle's own Wine binary.** It reads the runner configured for the bottle, handles the different folder layouts of Wine and Proton runners, and checks that the binary actually runs.
 
-2. **Installs a `dwmapi.dll` proxy** into the bottle's `system32`. The real file is renamed to `dwmapi_real.dll` and every export is forwarded to it, so DWM functionality is unaffected. LINE's 8 shadow windows are owned by its main window and are also what you grab to resize it (in our testing the main window has no resize border of its own). Using [MinHook](https://github.com/TsudaKageyu/minhook), the proxy hooks `CreateWindowExW`, `SetWindowPos`, `UpdateLayeredWindow` and `UpdateLayeredWindowIndirect` and makes four changes, only to windows whose class name starts with `shadow_side_` or `shadow_corner_`:
+2. **Installs a `dwmapi.dll` proxy** into the bottle's `system32`. LINE loads `dwmapi.dll`, so a replacement DLL gets loaded into LINE and into every plugin it starts (LineMediaPlayer, LineCall, LineUpdater) and can hook API calls inside those processes to work around Wine's shortcomings. The real file is renamed to `dwmapi_real.dll` and every export is forwarded to it, so DWM functionality is unaffected. The proxy uses [MinHook](https://github.com/TsudaKageyu/minhook) and does two jobs:
 
-   - **`WS_SYSMENU` is added when they are created.** Wine's X11 driver leaves a window *unmanaged* (an always-on-top override-redirect window) unless it matches one of a few rules. "Popup with a system menu" is one of them, so the window manager now handles these windows and stacks them normally together with their owner.
-   - **`WS_EX_NOACTIVATE` is added when they are created**, so clicking a strip no longer pulls the keyboard focus away from the main window. Wine refuses to give focus to such a window and hands it back to the active window; the click itself is still delivered.
-   - **A leftover topmost flag is released.** LINE raises its main window by setting it topmost and then non-topmost again. The shadows follow it to topmost but can stay there, and the X11 driver turns that into `_NET_WM_STATE_ABOVE` (always on top). After any `SetWindowPos(HWND_NOTOPMOST)` the proxy clears the flag on the shadows of that window that still have it.
-   - **They are drawn fully transparent.** The desktop's compositor already draws its own shadow around the window, so LINE's shadows are not needed. The real `UpdateLayeredWindow` call still happens, so the windows keep working as click targets for resizing, but the blend alpha is forced to 0. The three changes above are still needed: an invisible window floating above other programs would still swallow their clicks.
+   1. **Fixes the floating shadow windows.** LINE's 8 shadow windows are owned by its main window and are also what you grab to resize it (in our testing the main window has no resize border of its own). The proxy hooks `CreateWindowExW`, `SetWindowPos`, `UpdateLayeredWindow` and `UpdateLayeredWindowIndirect` and makes four changes, only to windows whose class name starts with `shadow_side_` or `shadow_corner_`:
+
+      - **`WS_SYSMENU` is added when they are created.** Wine's X11 driver leaves a window *unmanaged* (an always-on-top override-redirect window) unless it matches one of a few rules. "Popup with a system menu" is one of them, so the window manager now handles these windows and stacks them normally together with their owner.
+      - **`WS_EX_NOACTIVATE` is added when they are created**, so clicking a strip no longer pulls the keyboard focus away from the main window. Wine refuses to give focus to such a window and hands it back to the active window; the click itself is still delivered.
+      - **A leftover topmost flag is released.** LINE raises its main window by setting it topmost and then non-topmost again. The shadows follow it to topmost but can stay there, and the X11 driver turns that into `_NET_WM_STATE_ABOVE` (always on top). After any `SetWindowPos(HWND_NOTOPMOST)` the proxy clears the flag on the shadows of that window that still have it.
+      - **They are drawn fully transparent.** The desktop's compositor already draws its own shadow around the window, so LINE's shadows are not needed. The real `UpdateLayeredWindow` call still happens, so the windows keep working as click targets for resizing, but the blend alpha is forced to 0. The three changes above are still needed: an invisible window floating above other programs would still swallow their clicks.
+
+   2. **Fixes LINE Media (images and videos can't be opened).** LINE starts its plugins as separate processes that connect back to it over a named pipe (`\\.\pipe\<connectionId>`), and it accepts a plugin only after checking the connecting process: it asks for the client's PID (`FSCTL_PIPE_GET_CLIENT_PROCESS_ID`), opens the process, reads its image name, walks every folder of the plugin's path and then asks Windows for a handle to the plugin's real image file with `NtQueryInformationProcess(ProcessImageFileMapping)` (class 44, available since Windows 8.1). Wine does not implement class 44 and answers `STATUS_INVALID_INFO_CLASS`, so LINE closes every plugin connection within a few milliseconds, retries about once a second, and shows "LINE Media failed to load". The proxy hooks `NtQueryInformationProcess` in `ntdll`. Every call is passed to Wine unchanged, and only when Wine rejects class 44 does the proxy ask for the process's `ProcessImageFileNameWin32` (class 43), open that file read-only and return the handle, as Windows does. Nothing else is altered. It was found by tracing LINE's pipe-check thread from inside the process and comparing it with a Process Monitor capture from Windows.
 
 3. **Sets `HKCU\Software\Wine\DllOverrides\dwmapi` to `native,builtin`**, which is required for Wine to actually load the file from disk instead of its own built-in `dwmapi.dll`. The `,builtin` fallback matters: the proxy is only ever placed in `system32` (64-bit), never in `syswow64` (32-bit), so any 32-bit process gracefully falls back to Wine's builtin instead of crashing with a missing-DLL error.
 
