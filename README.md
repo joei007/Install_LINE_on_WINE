@@ -1,7 +1,7 @@
 # patch_line_wine
 
 <img width="2488" height="1806" alt="image" src="https://github.com/user-attachments/assets/86c43e55-275b-4527-8b14-727624b3355b" />
-A patch tool to successfully install and run LINE Desktop on Windows.
+A patch tool to successfully install and run LINE Desktop for Windows under WINE.
 
 ## Before and After
 
