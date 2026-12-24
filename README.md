@@ -32,7 +32,7 @@ Everything runs on the **host**, not inside the bottle:
 - Python 3.8+
 - `openssl` and `osslsigncode` — if either is missing, the script installs it with `sudo apt install` (Debian/Ubuntu-based distros). On other distros, install them yourself first.
 
-Developed and tested on Linux Mint (Cinnamon, X11) with Bottles (Flatpak) and the soda-11.0-10 and GE-Proton 11-11 runners. The shadow fix targets Wine's X11 driver; it has not been tested on a Wayland session.
+Developed and tested on Linux Mint (Cinnamon, X11) with Bottles (Flatpak) and the soda-11.0-10, GE-Proton 11-11 and kron4ek-wine-11.21-amd64 runners. **The kron4ek-wine-11.21-amd64 runner is recommended** over soda and GE-Proton. The shadow fix targets Wine's X11 driver; it has not been tested on a Wayland session.
 
 ### Usage
 
