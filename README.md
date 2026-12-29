@@ -104,6 +104,20 @@ Workaround:
 
 There is no need to restart LINE itself.
 
+## History
+
+| Date | Change |
+| :--- | :--- |
+| 2026-12-29 | LINE Media / Call / Updater check made closer to how Windows answers it; LINE's file handles no longer leak. |
+| 2026-12-24 | Tested with the `kron4ek-wine-11.21-amd64` runner and now recommend it. README gets a Before / After section. |
+| 2026-12-19 | Fixed LINE Media, LINE Call and LINE Updater failing to load (images and videos could not be opened). The proxy now writes a log file. LINE Call workaround documented. |
+| 2026-12-18 | Shadow fix now applies on X11 and XWayland; it is skipped only when Wine uses its native Wayland driver. |
+| 2026-12-06 | First skip of the shadow fix on Wayland sessions. Proxy source published as a zip. |
+| 2026-11-09 | New shadow fix: LINE's shadows are drawn normally and handled by the window manager instead of being hidden, so resizing works. |
+| 2026-10-30 | Stops Bottles from rewriting the system DLLs on every launch, which removed the signatures and brought `NO_SIGNATURE` back (Proton runners). |
+| 2026-10-29 | Finds the bottle's own Wine more reliably for different kinds of runners. |
+| 2026-09-20 | First release: fixes the floating shadow windows and the `NO_SIGNATURE` error. Proxy source added on 2026-09-21. |
+
 ## Credits
 
 The `NO_SIGNATURE` fix (self-signing DLLs with a fake certificate) is based on a guide originally posted by **YUKI.N (sonyandy123)** on the Bahamut forum:
